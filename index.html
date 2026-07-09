@@ -11,6 +11,10 @@
         .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
         .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
         .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        .progress-container{width:100%;max-width:450px;height:20px;border-radius:8px;background:#1e1e35;overflow:hidden;cursor:pointer;border:2px solid #2a2a45}
+        .progress-container:hover{box-shadow:0 25px 45px rgba(0,0,0,0.5)}
+        .progress-bar{width:100%;height:100%;border-radius:8px;background-color:#647370;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='52' viewBox='0 0 52 52'%3E%3Cpath fill='%232bff00' fill-opacity='0.4' d='M0 17.83V0h17.83a3 3 0 0 1-5.66 2H5.9A5 5 0 0 1 2 5.9v6.27a3 3 0 0 1-2 5.66zm0 18.34a3 3 0 0 1 2 5.66v6.27A5 5 0 0 1 5.9 52h6.27a3 3 0 0 1 5.66 0H0V36.17zM36.17 52a3 3 0 0 1 5.66 0h6.27a5 5 0 0 1 3.9-3.9v-6.27a3 3 0 0 1 0-5.66V52H36.17zM0 31.93v-9.78a5 5 0 0 1 3.8.72l4.43-4.43a3 3 0 1 1 1.42 1.41L5.2 24.28a5 5 0 0 1 0 5.52l4.44 4.43a3 3 0 1 1-1.42 1.42L3.8 31.2a5 5 0 0 1-3.8.72zm52-14.1a3 3 0 0 1 0-5.66V5.9A5 5 0 0 1 48.1 2h-6.27a3 3 0 0 1-5.66-2H52v17.83zm0 14.1a4.97 4.97 0 0 1-1.72-.72l-4.43 4.44a3 3 0 1 1-1.41-1.42l4.43-4.43a5 5 0 0 1 0-5.52l-4.43-4.43a3 3 0 1 1 1.41-1.41l4.43 4.43c.53-.35 1.12-.6 1.72-.72v9.78zM22.15 0h9.78a5 5 0 0 1-.72 3.8l4.44 4.43a3 3 0 1 1-1.42 1.42L29.8 5.2a5 5 0 0 1-5.52 0l-4.43 4.44a3 3 0 1 1-1.41-1.42l4.43-4.43a5 5 0 0 1-.72-3.8zm0 52c.13-.6.37-1.19.72-1.72l-4.43-4.43a3 3 0 1 1 1.41-1.41l4.43 4.43a5 5 0 0 1 5.52 0l4.43-4.43a3 3 0 1 1 1.42 1.41l-4.44 4.43c.36.53.6 1.12.72 1.72h-9.78zm9.75-24a5 5 0 0 1-3.9 3.9v6.27a3 3 0 1 1-2 0V31.9a5 5 0 0 1-3.9-3.9h-6.27a3 3 0 1 1 0-2h6.27a5 5 0 0 1 3.9-3.9v-6.27a3 3 0 1 1 2 0v6.27a5 5 0 0 1 3.9 3.9h6.27a3 3 0 1 1 0 2H31.9z'/%3E%3C/svg%3E");transition:width 1s;display:flex;align-items:center;justify-content:flex-end;min-width:42px}
+        .progress-bar span{font-size:11px;font-weight:700;color:#d7ffe0;padding:0 6px;white-space:nowrap}
     </style>
 </head>
 <body class="bg-slate-100 h-screen font-sans text-slate-800 flex flex-col">
@@ -148,6 +152,15 @@ function showNotice(type, title, message) {
     return `<div class="${colors} border-l-4 p-4 mb-4 rounded-r shrink-0"><p class="font-medium">${escapeHtml(title)}</p><p class="text-sm">${message}</p></div>`;
 }
 
+function renderProgressBar(percent) {
+    const pct = Math.max(0, Math.min(100, Math.round(percent)));
+    return `<div class="progress-container mt-4"><div class="progress-bar" style="width:${pct}%"><span>${pct}%</span></div></div>`;
+}
+
+function showLoadingProgress(title, message, percent) {
+    return showNotice('loading', title, `${message}${renderProgressBar(percent)}`);
+}
+
 function getBridgeHtml() {
     return `<!DOCTYPE html>
 <html lang="id"><head><meta charset="UTF-8"><title>Dapodik Local Bridge</title></head><body>
@@ -282,25 +295,42 @@ async function loadDapodikFromUserBrowser(form) {
     toolbar.classList.add('hidden');
     submitButton.disabled = true;
     submitButton.classList.add('opacity-70', 'cursor-wait');
-    resultContent.innerHTML = showNotice('loading', 'Menarik Data Lokal', 'Browser sedang mencari bridge lokal lalu menghubungi Dapodik di komputer Anda. Pastikan Dapodik sudah berjalan.');
+
+    const endpointList = Object.keys(dapodikEndpoints);
+    const totalSteps = endpointList.length;
+    const setProgress = (percent, message) => {
+        resultContent.innerHTML = showLoadingProgress('Menarik Data Lokal', message, percent);
+    };
+
+    setProgress(0, 'Memulai koneksi ke Dapodik lokal. Pastikan aplikasi Dapodik sudah berjalan.');
 
     try {
+        setProgress(5, 'Menghubungkan bridge lokal...');
         const bridgeAvailable = await initDapodikBridge(ip, port);
         const fetchRows = bridgeAvailable
             ? (endpoint) => fetchDapodikViaBridge(endpoint, npsn, token)
             : (endpoint) => fetchDapodikFromBrowser(ip, port, endpoint, npsn, token);
 
         const entries = [];
-        for (const endpoint of Object.keys(dapodikEndpoints)) {
-            resultContent.innerHTML = showNotice('loading', 'Menarik Data Lokal', `Sedang menarik ${escapeHtml(dapodikEndpoints[endpoint])} dari Dapodik lokal.`);
+        for (let i = 0; i < endpointList.length; i++) {
+            const endpoint = endpointList[i];
+            const label = dapodikEndpoints[endpoint];
+            const startPercent = 10 + Math.round((i / totalSteps) * 85);
+            setProgress(startPercent, `Sedang menarik <strong>${escapeHtml(label)}</strong> (${i + 1} dari ${totalSteps})...`);
+
             try {
                 const rows = await fetchWithRetry(fetchRows, endpoint);
                 entries.push([endpoint, rows, null]);
             } catch (error) {
                 entries.push([endpoint, [], error.message || 'Gagal mengambil data']);
             }
+
+            const donePercent = 10 + Math.round(((i + 1) / totalSteps) * 85);
+            setProgress(donePercent, `Selesai menarik <strong>${escapeHtml(label)}</strong> (${i + 1} dari ${totalSteps}).`);
             await sleep(500);
         }
+
+        setProgress(100, 'Memproses dashboard dan menyiapkan tampilan data...');
 
         const allData = {};
         const errors = [];
