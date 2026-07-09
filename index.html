@@ -50,13 +50,14 @@
                     <div class="mb-6 bg-blue-50 border border-blue-100 text-blue-800 text-sm rounded-lg p-3">
                         <p class="font-medium mb-1">Siap untuk GitHub Pages / hosting statis</p>
                         Sekali klik akan menarik Dashboard, Siswa, GTK, Rombel, Sekolah, dan Pengguna sekaligus.
-                        <button type="button" onclick="downloadBridgeFile()" class="mt-3 w-full bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 font-medium py-2 px-3 rounded-lg transition-colors text-sm">
-                            Download File Bridge Lokal
+                        <button type="button" onclick="downloadBridgeInstaller()" class="mt-3 w-full bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 font-medium py-2 px-3 rounded-lg transition-colors text-sm">
+                            Install Bridge Otomatis (Windows)
+                        </button>
+                        <button type="button" onclick="downloadBridgeFile()" class="mt-2 w-full bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 font-medium py-2 px-3 rounded-lg transition-colors text-sm">
+                            Download bridge.html Manual
                         </button>
                         <p class="mt-2 text-xs text-blue-700">
-                            <strong>Wajib</strong> jika dibuka dari internet (GitHub Pages, dll). Unduh bridge, lalu simpan sebagai <strong>bridge.html</strong> di:<br>
-                            <code class="text-[11px]">C:\Program Files (x86)\Dapodik\dataweb\apps\web\files\dapo</code><br>
-                            Dapodik harus sudah berjalan di komputer yang sama dengan browser.
+                            Browser tidak bisa menulis langsung ke folder Program Files. Klik <strong>Install Bridge Otomatis</strong> — akan terunduh file <strong>.bat</strong> dan <strong>.ps1</strong>. Double-click <strong>install-bridge-dapodik.bat</strong>, izinkan UAC, dan folder <code class="text-[11px]">files\dapo</code> beserta <strong>bridge.html</strong> akan dibuat otomatis.
                         </p>
                     </div>
                     <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors flex justify-center items-center gap-2">
@@ -109,6 +110,7 @@ const bridgeFilename = 'bridge.html';
 const bridgeVersion = 2;
 const bridgeTimeoutMs = 4000;
 const STORAGE_KEY = 'dapodik-ws-config';
+const bridgeInstallDir = 'C:\\Program Files (x86)\\Dapodik\\dataweb\\apps\\web\\files\\dapo';
 let bridgeFrame = null;
 let bridgeOrigin = null;
 let bridgeReady = false;
@@ -197,15 +199,111 @@ function getBridgeHtml() {
 <\/script></body></html>`;
 }
 
-function downloadBridgeFile() {
-    const bridgeFile = new Blob([getBridgeHtml()], { type: 'text/html;charset=utf-8;' });
+function toBase64Utf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+    return btoa(binary);
+}
+
+function triggerFileDownload(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
     const downloadLink = document.createElement('a');
-    downloadLink.download = bridgeFilename;
-    downloadLink.href = window.URL.createObjectURL(bridgeFile);
+    downloadLink.download = filename;
+    downloadLink.href = window.URL.createObjectURL(blob);
     downloadLink.style.display = 'none';
     document.body.appendChild(downloadLink);
     downloadLink.click();
     document.body.removeChild(downloadLink);
+    window.URL.revokeObjectURL(downloadLink.href);
+}
+
+function downloadBridgeFile() {
+    triggerFileDownload(bridgeFilename, getBridgeHtml(), 'text/html;charset=utf-8;');
+}
+
+function getBridgeInstallerBat() {
+    return `@echo off
+title Install Dapodik Bridge
+chcp 65001 >nul
+cd /d "%~dp0"
+
+echo ============================================
+echo   Install Bridge Dapodik
+echo ============================================
+echo.
+
+if not exist "%~dp0install-bridge-dapodik.ps1" (
+    echo [ERROR] File install-bridge-dapodik.ps1 tidak ditemukan.
+    echo Pastikan file .bat dan .ps1 berada dalam folder yang sama.
+    echo Unduh ulang dari aplikasi web jika perlu.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo Menjalankan installer...
+echo Jika diminta, klik Yes pada jendela UAC ^(Administrator^).
+echo.
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0install-bridge-dapodik.ps1"
+
+echo.
+pause
+`;
+}
+
+function downloadBridgeInstaller() {
+    const bridgeBase64 = toBase64Utf8(getBridgeHtml());
+    const installerScript = `# Install Dapodik Bridge
+# Versi bridge: ${bridgeVersion}
+$ErrorActionPreference = 'Stop'
+$targetDir = '${bridgeInstallDir}'
+$targetFile = Join-Path $targetDir '${bridgeFilename}'
+$bridgeBase64 = @'
+${bridgeBase64}
+'@
+
+function Test-IsAdmin {
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+if (-not (Test-IsAdmin)) {
+    Write-Host 'Meminta izin Administrator...' -ForegroundColor Yellow
+    $argList = "-ExecutionPolicy Bypass -NoProfile -File \`"$PSCommandPath\`""
+    Start-Process powershell.exe -ArgumentList $argList -Verb RunAs | Out-Null
+    exit
+}
+
+try {
+    if (-not (Test-Path $targetDir)) {
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+        Write-Host "Folder dibuat: $targetDir" -ForegroundColor Cyan
+    }
+
+    $bytes = [Convert]::FromBase64String($bridgeBase64.Trim())
+    [IO.File]::WriteAllBytes($targetFile, $bytes)
+    Write-Host ''
+    Write-Host 'Bridge berhasil dipasang!' -ForegroundColor Green
+    Write-Host "Lokasi: $targetFile" -ForegroundColor Green
+    Write-Host ''
+    Write-Host 'Sekarang buka aplikasi Dapodik Web Service lalu klik Tarik Semua Data.' -ForegroundColor Cyan
+} catch {
+    Write-Host ''
+    Write-Host "Gagal memasang bridge: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host 'Pastikan Dapodik sudah terinstall dan jalankan script ini sebagai Administrator.' -ForegroundColor Yellow
+}
+
+Write-Host ''
+Read-Host 'Tekan Enter untuk menutup'
+`;
+
+    triggerFileDownload('install-bridge-dapodik.ps1', installerScript, 'application/octet-stream');
+    setTimeout(() => {
+        triggerFileDownload('install-bridge-dapodik.bat', getBridgeInstallerBat(), 'application/octet-stream');
+    }, 400);
+    alert('Dua file installer sudah diunduh:\n- install-bridge-dapodik.ps1\n- install-bridge-dapodik.bat\n\nLangkah selanjutnya:\n1. Buka folder Downloads\n2. Double-click install-bridge-dapodik.bat\n3. Klik Yes pada jendela UAC (Administrator)\n4. Tunggu pesan "Bridge berhasil dipasang!"');
 }
 
 window.addEventListener('message', function(event) {
@@ -354,7 +452,7 @@ async function loadDapodikFromUserBrowser(form) {
         showDataView('view-dashboard');
     } catch (error) {
         resultContent.innerHTML = showNotice('error', 'Gagal Mengambil Data Lokal',
-            `${escapeHtml(error.message)}<br><br><button type="button" onclick="downloadBridgeFile()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-3 rounded-lg">Download bridge.html (versi terbaru)</button><br><br>Simpan ke <code>C:\\Program Files (x86)\\Dapodik\\dataweb\\apps\\web\\files\\dapo</code> lalu coba lagi.`
+            `${escapeHtml(error.message)}<br><br><button type="button" onclick="downloadBridgeInstaller()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium py-2 px-3 rounded-lg">Install Bridge Otomatis</button> <button type="button" onclick="downloadBridgeFile()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium py-2 px-3 rounded-lg">Download bridge.html</button><br><br>Double-click <strong>install-bridge-dapodik.bat</strong> dari folder Downloads (izinkan UAC) agar folder <code>files\\dapo</code> dan bridge dibuat otomatis.`
         );
     } finally {
         submitButton.disabled = false;
